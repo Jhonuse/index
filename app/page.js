@@ -43,7 +43,7 @@ function Add({ t, f, done }) {
 }
 const sm = p => p.type === 'combo' ? `${p.topic} · ${inr(p.amount)} spent${p.existing ? '' : ' · task added'}${p.done ? ' · done' : ''}` : p.type === 'task' ? `Task added: ${p.title} (${p.due})` : p.type === 'expense' ? `${inr(p.amount)} saved${p.stage ? ' · ' + p.stage : ''}` : p.type === 'part' ? `Part added: ${p.name}` : `Budget +${inr(p.amount)}`
 function Sheet({ stages, tasks, ui, onClose, onSave }) {
-  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), auto = useRef(true), [ok, setOk] = useState('')
+  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), auto = useRef(true), [ok, setOk] = useState(''), [st, setSt] = useState('')
   useEffect(() => setEd({}), [txt])
   const p = txt.trim() ? parse(txt, stages, tasks) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
   const sv = useRef(false), stop = useRef(false)
@@ -59,26 +59,27 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
     if (on) { stop.current = true; try { rec.current?.stop() } catch {} return }
-    tx.current = ''; sv.current = false; stop.current = false; setTxt(''); setOk('')
-    let acc = '', last = Date.now()
+    tx.current = ''; sv.current = false; stop.current = false; setTxt(''); setOk(''); setSt('')
+    let acc = '', last = Date.now(), n = 0
     const go = () => {
       const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
       r.onresult = e => { const x = Array.from(e.results).map(y => y[0].transcript).join(' ').trim(); tx.current = (acc + ' ' + x).trim(); last = Date.now(); setTxt(tx.current) }
-      r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; stop.current = true; alert(MSG[e.error] || 'Voice error: ' + e.error) }
+      r.onerror = e => { if (e.error === 'aborted') return; if (e.error === 'no-speech') return setSt('Did not hear anything. Tap the mic and speak.'); stop.current = true; setSt(MSG[e.error] || 'Voice error: ' + e.error) }
       r.onend = () => {
         acc = tx.current
-        if (!stop.current && Date.now() - last < 2500) { try { go(); return } catch {} }
+        if (!stop.current && tx.current && n++ < 8 && Date.now() - last < 2500) { try { go(); return } catch {} }
         setOn(false); autoSave(tx.current)
       }
       rec.current = r; r.start()
     }
-    try { setOn(true); go() } catch (e) { setOn(false); alert('Could not start the microphone. Reload the page and try again.') }
+    try { setOn(true); go() } catch (e) { setOn(false); setSt('Could not start the microphone. Reload the page and try again.') }
   }
 
   const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
   return <div className="ov" onClick={onClose}><div className="sheet" onClick={e => e.stopPropagation()}>
     <div className="row"><button className={'chip ' + (lang === 'ta' ? 'on' : '')} onClick={() => setLang('ta')}>தமிழ்</button><button className={'chip ' + (lang === 'en' ? 'on' : '')} onClick={() => setLang('en')}>English</button></div>
     <button className={'mic ' + (on ? 'rec' : '')} onClick={listen}><Ic n="mic" s={46} /></button>
+    <div className="sub" style={{ textAlign: 'center' }}>{on ? 'Listening… speak now' : st}</div>
     {ok && <div className="pv" style={{ background: '#e6f7ec' }}><b>✓ {ok}</b></div>}
     <label className="sw"><input type="checkbox" defaultChecked onChange={e => { auto.current = e.target.checked }} />Auto-save voice</label>
     <textarea value={txt} onChange={e => setTxt(e.target.value)} placeholder={lang === 'ta' ? 'பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள்… (எ.கா: 20 மூட்டை சிமெண்ட் 8000 கொடுத்தேன்)' : 'Speak or type… (e.g. paid 8000 for 20 bags cement)'} />
