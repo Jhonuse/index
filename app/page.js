@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { sb } from '../lib/supabase'
 import { parse, TA } from '../lib/parse'
 const Ic = ({ n, s = 26 }) => <img src={`/icons/${n}.png`} width={s} height={s} alt="" style={{ display: 'block' }} />
+const words = (n, u) => { n = Number(n); const [a, b, c] = u === 'ta' ? ['கோடி', 'லட்சம்', 'ஆயிரம்'] : ['crore', 'lakh', 'thousand']; return n >= 1e7 ? +(n / 1e7).toFixed(2) + ' ' + a : n >= 1e5 ? +(n / 1e5).toFixed(2) + ' ' + b : n >= 1e3 ? +(n / 1e3).toFixed(2) + ' ' + c : '' }
 const inr = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN')
 const iso = d => d.toLocaleDateString('en-CA')
 const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
@@ -40,18 +41,19 @@ function Add({ t, f, done }) {
       : <input key={k} placeholder={l} type={ty || 'text'} step="any" onChange={e => setV({ ...v, [k]: e.target.value })} />)}<button className="dark">+</button></form>
 }
 function Sheet({ stages, ui, onClose, onSave }) {
-  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), rec = useRef()
+  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef()
   useEffect(() => setEd({}), [txt])
   const p = txt.trim() ? parse(txt, stages) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
   const listen = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
     if (on) return rec.current?.stop()
-    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true
+    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = true
     r.onresult = e => setTxt(Array.from(e.results).map(x => x[0].transcript).join(' '))
     r.onend = () => setOn(false); r.onerror = () => setOn(false)
     rec.current = r; setOn(true); r.start()
   }
+  const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
   return <div className="ov" onClick={onClose}><div className="sheet" onClick={e => e.stopPropagation()}>
     <div className="row"><button className={'chip ' + (lang === 'ta' ? 'on' : '')} onClick={() => setLang('ta')}>தமிழ்</button><button className={'chip ' + (lang === 'en' ? 'on' : '')} onClick={() => setLang('en')}>English</button></div>
     <button className={'mic ' + (on ? 'rec' : '')} onClick={listen}><Ic n="mic" s={46} /></button>
@@ -64,18 +66,20 @@ function Sheet({ stages, ui, onClose, onSave }) {
           <select value={f.kind} onChange={e => set({ kind: e.target.value })}>{['material', 'labour', 'transport', 'other'].map(x => <option key={x}>{x}</option>)}</select>
           <select value={f.stage || ''} onChange={e => set({ stage: e.target.value })}><option value="">Stage</option>{stages.map(x => <option key={x}>{x}</option>)}</select>
           <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} /><input placeholder="Vendor" value={f.vendor || ''} onChange={e => set({ vendor: e.target.value })} /></div>
-        <label className="chip" style={{ display: 'inline-block' }}>{img ? img.name.slice(0, 18) : 'Add photo'}<input type="file" accept="image/*" hidden onChange={e => setImg(e.target.files[0])} /></label>
+        {Number(f.amount) > 0 && <div style={{ margin: '4px 2px 8px' }}><b>{inr(f.amount)}</b> <span className="sub">{words(f.amount, ui)}</span></div>}
+        <label className="chip" style={{ display: 'inline-flex', ...(ask && !img ? { borderColor: '#0b72ff', background: '#e8f1ff' } : {}) }}>{img ? img.name.slice(0, 18) : 'Add photo'}<input type="file" accept="image/*" hidden onChange={e => setImg(e.target.files[0])} /></label>
       </> : <>
         <input style={{ width: '100%' }} value={f.title || ''} onChange={e => set({ title: e.target.value })} />
         <input type="date" value={f.due || ''} onChange={e => set({ due: e.target.value })} />
       </>}
-      <div className="row"><button className="dark" disabled={busy} onClick={async () => { setBusy(true); await onSave(f, img); onClose() }}>{L[ui].save}</button></div>
+      {ask && !img && f.type === 'expense' && <div className="sub" style={{ marginTop: 8 }}>{ui === 'ta' ? 'இதற்கு பில் அல்லது புகைப்படம் உள்ளதா? மேலே சேர்க்கலாம், இல்லையென்றால் பரவாயில்லை.' : 'Any bill or photo for this? Add it above, or save without.'}</div>}
+      <div className="row"><button className="dark" disabled={busy} onClick={trySave}>{ask && !img && f.type === 'expense' ? (ui === 'ta' ? 'பில் இல்லாமல் சேமி' : 'Save without bill') : L[ui].save}</button></div>
     </div>}
   </div></div>
 }
 
 export default function Home() {
-  const [ui, setUi] = useState('en'), [tab, setTab] = useState('home'), [rk, setRk] = useState('30'), [cr, setCr] = useState({}), [cmp, setCmp] = useState(true), [open, setOpen] = useState(false)
+  const [ui, setUi] = useState('en'), [tab, setTab] = useState('home'), [rk, setRk] = useState('today'), [cr, setCr] = useState({}), [cmp, setCmp] = useState(true), [open, setOpen] = useState(false)
   const [d, setD] = useState({ stages: [], expenses: [], tasks: [], contacts: [] })
   const t = L[ui]
   const load = useCallback(async () => {
