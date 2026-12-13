@@ -8,6 +8,7 @@ const inr = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN')
 const iso = d => d.toLocaleDateString('en-CA')
 const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== '' && x != null && !Number.isNaN(x)))
+const PCT = { Foundation: 12, Structure: 25, Brickwork: 10, Plumbing: 6, Electrical: 6, Plastering: 8, Flooring: 10, 'Doors & Windows': 9, Painting: 6, Finishing: 8 }
 const RANGES = [['today', 'Today'], ['yest', 'Yesterday'], ['7', '7 days'], ['30', '30 days'], ['month', 'This month'], ['last', 'Last month'], ['all', 'All'], ['custom', 'Custom']]
 const L = {
   en: { home: 'Home', spend: 'Spend', tasks: 'Tasks', more: 'More', spent: 'Spent', left: 'Left', attn: 'Needs attention', where: 'Where the money went', next: 'Next tasks', speak: 'Tap and speak', save: 'Save', budget: 'Budget', rem: 'Reminders', title: 'My House', cmp: 'Compare to previous period' },
@@ -59,12 +60,21 @@ function Sheet({ stages, ui, onClose, onSave }) {
     <button className={'mic ' + (on ? 'rec' : '')} onClick={listen}><Ic n="mic" s={46} /></button>
     <textarea value={txt} onChange={e => setTxt(e.target.value)} placeholder={lang === 'ta' ? 'பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள்… (எ.கா: 20 மூட்டை சிமெண்ட் 8000 கொடுத்தேன்)' : 'Speak or type… (e.g. paid 8000 for 20 bags cement)'} />
     {f && <div className="pv">
-      <div className="row"><button className={'chip ' + (f.type === 'expense' ? 'on' : '')} onClick={() => set({ type: 'expense', item: f.item || f.title, date: f.date || f.due })}><Ic n="spend" s={18} /> Expense</button><button className={'chip ' + (f.type === 'task' ? 'on' : '')} onClick={() => set({ type: 'task', title: f.title || f.item, due: f.due || f.date })}><Ic n="task" s={18} /> Task</button></div>
-      {f.type === 'expense' ? <>
+      <div className="row"><button className={'chip ' + (f.type === 'expense' ? 'on' : '')} onClick={() => set({ type: 'expense', item: f.item || f.title || f.name || txt, date: f.date || f.due || iso(new Date()), kind: f.kind || 'material' })}><Ic n="spend" s={18} /> Expense</button><button className={'chip ' + (f.type === 'task' ? 'on' : '')} onClick={() => set({ type: 'task', title: f.title || f.item || f.name || txt, due: f.due || f.date || iso(new Date()) })}><Ic n="task" s={18} /> Task</button><button className={'chip ' + (f.type === 'part' ? 'on' : '')} onClick={() => set({ type: 'part', name: f.name || '', mode: f.mode || 'spent', amount: f.amount })}>New part</button><button className={'chip ' + (f.type === 'extend' ? 'on' : '')} onClick={() => set({ type: 'extend', amount: f.amount })}>Extend budget</button></div>
+      {f.type === 'part' ? <>
+        <input style={{ width: '100%' }} placeholder="Part name" value={f.name || ''} onChange={e => set({ name: e.target.value })} />
+        <div className="row"><input type="number" style={{ width: 130 }} placeholder="₹ Amount" value={f.amount ?? ''} onChange={e => set({ amount: e.target.value })} />
+          <select value={f.mode} onChange={e => set({ mode: e.target.value })}><option value="spent">Spent (reduces budget)</option><option value="plan">Plan only</option></select>
+          <label className="sw"><input type="checkbox" checked={!!f.extend} onChange={e => set({ extend: e.target.checked })} />Extend budget</label></div>
+        {Number(f.amount) > 0 && <div style={{ margin: '4px 2px 8px' }}><b>{inr(f.amount)}</b> <span className="sub">{words(f.amount, ui)}</span></div>}
+      </> : f.type === 'extend' ? <>
+        <div className="row"><input type="number" style={{ width: 160 }} placeholder="₹ Add to budget" value={f.amount ?? ''} onChange={e => set({ amount: e.target.value })} /></div>
+        {Number(f.amount) > 0 && <div style={{ margin: '4px 2px 8px' }}><b>+{inr(f.amount)}</b> <span className="sub">{words(f.amount, ui)}</span></div>}
+      </> : f.type === 'expense' ? <>
         <input style={{ width: '100%' }} value={f.item || ''} onChange={e => set({ item: e.target.value })} />
         <div className="row"><input type="number" style={{ width: 130 }} placeholder="₹ Amount" value={f.amount ?? ''} onChange={e => set({ amount: e.target.value })} />
           <select value={f.kind} onChange={e => set({ kind: e.target.value })}>{['material', 'labour', 'transport', 'other'].map(x => <option key={x}>{x}</option>)}</select>
-          <select value={f.stage || ''} onChange={e => set({ stage: e.target.value })}><option value="">Stage</option>{stages.map(x => <option key={x}>{x}</option>)}</select>
+          <select value={f.stage || ''} onChange={e => set({ stage: e.target.value })}><option value="">Stage</option>{[...stages, 'Other'].map(x => <option key={x}>{x}</option>)}</select>
           <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} /><input placeholder="Vendor" value={f.vendor || ''} onChange={e => set({ vendor: e.target.value })} /></div>
         {Number(f.amount) > 0 && <div style={{ margin: '4px 2px 8px' }}><b>{inr(f.amount)}</b> <span className="sub">{words(f.amount, ui)}</span></div>}
         <label className="chip" style={{ display: 'inline-flex', ...(ask && !img ? { borderColor: '#0b72ff', background: '#e8f1ff' } : {}) }}>{img ? img.name.slice(0, 18) : 'Add photo'}<input type="file" accept="image/*" hidden onChange={e => setImg(e.target.files[0])} /></label>
@@ -80,16 +90,35 @@ function Sheet({ stages, ui, onClose, onSave }) {
 
 export default function Home() {
   const [ui, setUi] = useState('en'), [tab, setTab] = useState('home'), [rk, setRk] = useState('today'), [cr, setCr] = useState({}), [cmp, setCmp] = useState(true), [open, setOpen] = useState(false)
-  const [d, setD] = useState({ stages: [], expenses: [], tasks: [], contacts: [] })
+  const [d, setD] = useState({ stages: [], expenses: [], tasks: [], contacts: [], loan: 0 })
   const t = L[ui]
   const load = useCallback(async () => {
     const g = async (n, o, a) => (await sb.from(n).select('*').order(o, { ascending: a })).data || []
-    setD({ stages: await g('stages', 'sort', true), expenses: await g('expenses', 'date', false), tasks: await g('tasks', 'due', true), contacts: await g('contacts', 'id', true) })
+    const st = (await sb.from('settings').select('*')).data || []
+    setD({ loan: Number((st.find(x => x.key === 'loan') || {}).value || 0), stages: await g('stages', 'sort', true), expenses: await g('expenses', 'date', false), tasks: await g('tasks', 'due', true), contacts: await g('contacts', 'id', true) })
   }, [])
   useEffect(() => { load() }, [load])
   const del = async (n, id) => { if (confirm('Delete?')) { await sb.from(n).delete().eq('id', id); load() } }
+  const setLoan = async v => { const r = await sb.from('settings').upsert({ key: 'loan', value: v }); if (r.error) alert(r.error.message) }
+  const autoSplit = async () => {
+    const v = Number(document.getElementById('loan').value); if (!(v > 0)) return alert('Enter loan / total budget')
+    await setLoan(v)
+    const kn = d.stages.filter(s => PCT[s.name]), cu = d.stages.filter(s => !PCT[s.name])
+    const rest = Math.max(v - cu.reduce((a, s) => a + Number(s.budget || 0), 0), 0), tp = kn.reduce((a, s) => a + PCT[s.name], 0) || 1
+    for (const s of kn) await sb.from('stages').update({ budget: Math.round(rest * PCT[s.name] / tp / 100) * 100 }).eq('id', s.id)
+    load()
+  }
   const save = async (f, img) => {
     let r
+    if (f.type === 'extend') { await setLoan((d.loan > 0 ? d.loan : d.stages.reduce((a, s) => a + Number(s.budget || 0), 0)) + (Number(f.amount) || 0)); load(); return }
+    if (f.type === 'part') {
+      const nm = (f.name || '').trim(), amt = Number(f.amount) || 0; if (!nm) return
+      if (!d.stages.some(s => s.name === nm)) { const r0 = await sb.from('stages').insert({ name: nm, budget: f.mode === 'plan' ? amt : 0, sort: d.stages.length + 1 }); if (r0.error) alert(r0.error.message) }
+      else if (f.mode === 'plan') await sb.from('stages').update({ budget: amt }).eq('name', nm)
+      if (f.mode === 'spent' && amt > 0) { const r1 = await sb.from('expenses').insert(clean({ date: iso(new Date()), stage: nm, kind: 'material', item: nm, amount: amt })); if (r1.error) alert(r1.error.message) }
+      if (f.extend && amt > 0) await setLoan((d.loan > 0 ? d.loan : d.stages.reduce((a, s) => a + Number(s.budget || 0), 0)) + amt)
+      load(); return
+    }
     if (f.type === 'task') r = await sb.from('tasks').insert(clean({ title: f.title, stage: f.stage, due: f.due }))
     else {
       let image_url
@@ -103,7 +132,7 @@ export default function Home() {
   const sp = span(rk, cr), inR = (e, a) => !a || (e.date >= iso(a[0]) && e.date <= iso(a[1]))
   const days = sp ? Math.round((sp[1] - sp[0]) / 864e5) + 1 : 0, pv = sp && [addD(sp[0], -days), addD(sp[0], -1)]
   const cur = d.expenses.filter(e => inR(e, sp)), cs = sum(cur), ps = pv ? sum(d.expenses.filter(e => inR(e, pv))) : 0
-  const tot = sum(d.expenses), bud = d.stages.reduce((a, s) => a + Number(s.budget || 0), 0), pct = bud > 0 ? Math.round(100 * tot / bud) : 0
+  const tot = sum(d.expenses.filter(e => e.stage !== 'Other')), oth = sum(d.expenses) - tot, sumB = d.stages.reduce((a, s) => a + Number(s.budget || 0), 0), bud = d.loan > 0 ? d.loan : sumB, pct = bud > 0 ? Math.round(100 * tot / bud) : 0
   const delta = pv && ps > 0 ? Math.round(100 * (cs - ps) / ps) : null
   const byStage = {}; cur.forEach(e => byStage[e.stage || 'Other'] = (byStage[e.stage || 'Other'] || 0) + Number(e.amount || 0))
   const top = Object.entries(byStage).sort((a, b) => b[1] - a[1]).slice(0, 4), mx = top[0]?.[1] || 1
@@ -136,7 +165,7 @@ export default function Home() {
     {tab === 'home' && <>
       <div className="card"><div className="sub">{t.spent}</div>
         <div className="big">{inr(cs)}{cmp && delta !== null && <span className={'badge ' + (delta > 0 ? 'up' : 'dn')}>{delta > 0 ? '▲' : '▼'} {Math.abs(delta)}%</span>}</div>
-        <div className="sub" style={{ marginTop: 10 }}>{inr(tot)} / {inr(bud)} · {t.left} {inr(bud - tot)}</div>
+        <div className="sub" style={{ marginTop: 10 }}>{inr(tot)} / {inr(bud)} · {t.left} {inr(bud - tot)}{oth > 0 && ' · Other ' + inr(oth)}</div>
         <div className="bar"><i style={{ width: Math.min(pct, 100) + '%', background: pct >= 100 ? '#d33' : pct >= 80 ? '#e90' : '#2a7' }} /></div></div>
       {flags.length > 0 && <div className="card"><h3>{t.attn}</h3>{flags.slice(0, 3).map((f, i) => <div className="flag" key={i}>{f}</div>)}{flags.length > 3 && <div className="sub">+{flags.length - 3} more</div>}</div>}
       {top.length > 0 && <div className="card"><h3>{t.where}</h3>{top.map(([k, v]) => <div key={k} style={{ marginBottom: 10 }}><div className="row" style={{ justifyContent: 'space-between', margin: 0 }}><span>{k}</span><b>{inr(v)}</b></div><div className="bar"><i style={{ width: 100 * v / mx + '%', background: '#0b72ff' }} /></div></div>)}</div>}
@@ -152,7 +181,8 @@ export default function Home() {
 
     {tab === 'more' && <>
       <div className="card"><h3>{t.budget}</h3>
-        {d.stages.map(s => <div className="it" key={s.id}><div className="mid"><b>{s.name}</b><small>{inr(spentBy[s.name] || 0)}</small></div><input type="number" style={{ width: 120 }} defaultValue={s.budget} onBlur={async e => { await sb.from('stages').update({ budget: +e.target.value }).eq('id', s.id); load() }} /></div>)}
+        <div className="row"><input id="loan" key={d.loan} type="number" style={{ width: 170 }} placeholder="Loan / total budget" defaultValue={d.loan || ''} /><button className="dark" onClick={autoSplit}>Auto-split</button></div>
+        {d.stages.map(s => <div className="it" key={s.id}><div className="mid"><b>{s.name}</b><small>{PCT[s.name] ? PCT[s.name] + '% · ' : ''}{inr(spentBy[s.name] || 0)} / {inr(s.budget)}</small></div><input type="number" style={{ width: 120 }} defaultValue={s.budget} key={s.budget} onBlur={async e => { await sb.from('stages').update({ budget: +e.target.value }).eq('id', s.id); load() }} />{!PCT[s.name] && <button className="x" onClick={() => del('stages', s.id)}>✕</button>}</div>)}
         <Add t="stages" f={[['name', 'New stage'], ['budget', 'Budget', 'number']]} done={load} /></div>
       <div className="card"><h3>{t.rem}</h3><div className="sub">Phone with country code (919876543210). Key = CallMeBot apikey.</div>
         {d.contacts.map(c => <div className="it" key={c.id}><div className="mid"><b>{c.name}</b><small>{c.phone} {c.email} · {c.lang}</small></div><button className="x" onClick={() => del('contacts', c.id)}>✕</button></div>)}
