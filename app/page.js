@@ -41,23 +41,32 @@ function Add({ t, f, done }) {
     {f.map(([k, l, ty, o]) => ty === 'sel' ? <select key={k} onChange={e => setV({ ...v, [k]: e.target.value })}>{o.map(x => <option key={x}>{x}</option>)}</select>
       : <input key={k} placeholder={l} type={ty || 'text'} step="any" onChange={e => setV({ ...v, [k]: e.target.value })} />)}<button className="dark">+</button></form>
 }
+const sm = p => p.type === 'combo' ? `${p.topic} · ${inr(p.amount)} spent${p.existing ? '' : ' · task added'}${p.done ? ' · done' : ''}` : p.type === 'task' ? `Task added: ${p.title} (${p.due})` : p.type === 'expense' ? `${inr(p.amount)} saved${p.stage ? ' · ' + p.stage : ''}` : p.type === 'part' ? `Part added: ${p.name}` : `Budget +${inr(p.amount)}`
 function Sheet({ stages, tasks, ui, onClose, onSave }) {
-  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef()
+  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), auto = useRef(true), [ok, setOk] = useState('')
   useEffect(() => setEd({}), [txt])
   const p = txt.trim() ? parse(txt, stages, tasks) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
+  const autoSave = async s => {
+    if (!auto.current || !s || !s.trim()) return
+    const p = parse(s, stages, tasks)
+    if (p.type === 'ask' || (p.type === 'expense' && !(Number(p.amount) > 0))) return
+    setBusy(true); await onSave(p, null); setOk(sm(p)); setTimeout(onClose, 2500)
+  }
   const listen = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
     if (on) return rec.current?.stop()
-    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = true
-    r.onresult = e => setTxt(Array.from(e.results).map(x => x[0].transcript).join(' '))
-    r.onend = () => setOn(false); r.onerror = () => setOn(false)
+    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
+    r.onresult = e => { const s = Array.from(e.results).map(x => x[0].transcript).join(' '); tx.current = s; setTxt(s) }
+    r.onend = () => { setOn(false); autoSave(tx.current) }; r.onerror = () => setOn(false)
     rec.current = r; setOn(true); r.start()
   }
   const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
   return <div className="ov" onClick={onClose}><div className="sheet" onClick={e => e.stopPropagation()}>
     <div className="row"><button className={'chip ' + (lang === 'ta' ? 'on' : '')} onClick={() => setLang('ta')}>தமிழ்</button><button className={'chip ' + (lang === 'en' ? 'on' : '')} onClick={() => setLang('en')}>English</button></div>
     <button className={'mic ' + (on ? 'rec' : '')} onClick={listen}><Ic n="mic" s={46} /></button>
+    {ok && <div className="pv" style={{ background: '#e6f7ec' }}><b>✓ {ok}</b></div>}
+    <label className="sw"><input type="checkbox" defaultChecked onChange={e => { auto.current = e.target.checked }} />Auto-save voice</label>
     <textarea value={txt} onChange={e => setTxt(e.target.value)} placeholder={lang === 'ta' ? 'பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள்… (எ.கா: 20 மூட்டை சிமெண்ட் 8000 கொடுத்தேன்)' : 'Speak or type… (e.g. paid 8000 for 20 bags cement)'} />
     {f && <div className="pv">
       <div className="row"><button className={'chip ' + (f.type === 'expense' ? 'on' : '')} onClick={() => set({ type: 'expense', item: f.item || f.title || f.name || txt, date: f.date || f.due || iso(new Date()), kind: f.kind || 'material' })}><Ic n="spend" s={18} /> Expense</button><button className={'chip ' + (f.type === 'task' ? 'on' : '')} onClick={() => set({ type: 'task', title: f.title || f.item || f.name || txt, due: f.due || f.date || iso(new Date()) })}><Ic n="task" s={18} /> Task</button><button className={'chip ' + (f.type === 'part' ? 'on' : '')} onClick={() => set({ type: 'part', name: f.name || '', mode: f.mode || 'spent', amount: f.amount })}>New part</button><button className={'chip ' + (f.type === 'extend' ? 'on' : '')} onClick={() => set({ type: 'extend', amount: f.amount })}>Extend budget</button></div>
