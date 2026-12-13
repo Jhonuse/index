@@ -50,8 +50,12 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
   const autoSave = async s => {
     if (sv.current || !auto.current || !s || !s.trim()) return
     const p = parse(s, stages, tasks)
-    if (p.type === 'ask' || (p.type === 'expense' && !(Number(p.amount) > 0))) return
-    sv.current = true; setBusy(true); await onSave(p, null); setOk(sm(p)); setTimeout(onClose, 2500)
+    if (p.type === 'ask') return
+    if (p.type === 'expense' && !(Number(p.amount) > 0)) return setSt('Amount not heard. Check the text and tap Save.')
+    sv.current = true; setBusy(true)
+    const ok = await onSave(p, null)
+    if (ok === false) { sv.current = false; setBusy(false); return setSt('Could not save. Check the text and tap Save.') }
+    setOk(sm(p)); setTimeout(onClose, 2500)
   }
   const MSG = { 'not-allowed': 'Microphone is blocked. Allow the microphone for this site in the browser settings, then try again.', 'service-not-allowed': 'Microphone is blocked. Allow the microphone for this site in the browser settings.', 'audio-capture': 'No microphone found on this device.', network: 'Voice needs internet. Check your connection.', 'language-not-supported': 'This language is not supported for voice here. Switch the language chip and try again.' }
   const listen = () => {
@@ -82,7 +86,13 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
     arm(8000); rec.current = r; setOn(true); r.start()
   }
 
-  const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
+  const trySave = async () => {
+    if (f.type === 'expense' && !(Number(f.amount) > 0)) return setSt('Enter the amount first.')
+    if (f.type === 'expense' && !img && !ask) return setAsk(true)
+    setBusy(true); const ok = await onSave(f, img)
+    if (ok === false) return setBusy(false)
+    onClose()
+  }
   return <div className="ov" onClick={onClose}><div className="sheet" onClick={e => e.stopPropagation()}>
     <div className="row"><button className={'chip ' + (lang === 'ta' ? 'on' : '')} onClick={() => setLang('ta')}>தமிழ்</button><button className={'chip ' + (lang === 'en' ? 'on' : '')} onClick={() => setLang('en')}>English</button></div>
     <button className={'mic ' + (on ? 'rec' : '')} onClick={listen}><Ic n="mic" s={46} /></button>
@@ -136,45 +146,53 @@ export default function Home() {
     setD({ loan: Number((st.find(x => x.key === 'loan') || {}).value || 0), stages: await g('stages', 'sort', true), expenses: await g('expenses', 'date', false), tasks: await g('tasks', 'due', true), contacts: await g('contacts', 'id', true) })
   }, [])
   useEffect(() => { load() }, [load])
+  useEffect(() => { navigator.serviceWorker?.register('/sw.js').catch(() => {}) }, [])
   const del = async (n, id) => { if (confirm('Delete?')) { await sb.from(n).delete().eq('id', id); load() } }
-  const setLoan = async v => { const r = await sb.from('settings').upsert({ key: 'loan', value: v }); if (r.error) alert(r.error.message) }
+  const setLoan = async v => { const r = await sb.from('settings').upsert({ key: 'loan', value: v }, { onConflict: 'key' }); if (r.error) { alert(r.error.message); return false } return true }
   const autoSplit = async () => {
     const v = Number(document.getElementById('loan').value); if (!(v > 0)) return alert('Enter loan / total budget')
-    await setLoan(v)
+    if (!(await setLoan(v))) return
     const kn = d.stages.filter(s => PCT[s.name]), cu = d.stages.filter(s => !PCT[s.name])
     const rest = Math.max(v - cu.reduce((a, s) => a + Number(s.budget || 0), 0), 0), tp = kn.reduce((a, s) => a + PCT[s.name], 0) || 1
     for (const s of kn) await sb.from('stages').update({ budget: Math.round(rest * PCT[s.name] / tp / 100) * 100 }).eq('id', s.id)
     load()
   }
   const save = async (f, img) => {
-    let r
-    if (f.type === 'ask') { await sb.from('tasks').update({ done: true }).eq('id', f.task.id); load(); return }
+    let ok = true
+    const chk = r => { if (r && r.error) { alert(r.error.message); ok = false } return r }
+    const nm0 = n => (d.stages.find(s => s.name.toLowerCase() === String(n).trim().toLowerCase()) || {}).name || String(n).trim()
+    const base = () => d.loan > 0 ? d.loan : d.stages.reduce((a, s) => a + Number(s.budget || 0), 0)
+    if (f.type === 'ask') { chk(await sb.from('tasks').update({ done: true }).eq('id', f.task.id)); load(); return ok }
     if (f.type === 'combo') {
-      const nm = (f.topic || '').trim(), amt = Number(f.amount) || 0, td = iso(new Date()); if (!nm) return
-      if (!d.stages.some(s => s.name === nm)) await sb.from('stages').insert({ name: nm, budget: 0, sort: d.stages.length + 1 })
-      if (amt > 0) { const r1 = await sb.from('expenses').insert(clean({ date: td, stage: nm, kind: f.kind || 'labour', item: nm, note: f.note, amount: amt })); if (r1.error) alert(r1.error.message) }
-      if (f.existing) { if (f.done) await sb.from('tasks').update({ done: true }).eq('id', f.existing.id) }
-      else await sb.from('tasks').insert({ title: nm, stage: nm, due: td, done: !!f.done })
-      load(); return
+      const nm = nm0(f.topic || ''), amt = Number(f.amount) || 0, td = iso(new Date()); if (!nm) return false
+      if (!d.stages.some(s => s.name === nm)) chk(await sb.from('stages').insert({ name: nm, budget: 0, sort: d.stages.length + 1 }))
+      if (amt > 0) chk(await sb.from('expenses').insert(clean({ date: td, stage: nm, kind: f.kind || 'labour', item: nm, note: f.note, amount: amt })))
+      if (f.existing) { if (f.done) chk(await sb.from('tasks').update({ done: true }).eq('id', f.existing.id)) }
+      else chk(await sb.from('tasks').insert({ title: nm, stage: nm, due: td, done: !!f.done }))
+      load(); return ok
     }
-    if (f.type === 'extend') { await setLoan((d.loan > 0 ? d.loan : d.stages.reduce((a, s) => a + Number(s.budget || 0), 0)) + (Number(f.amount) || 0)); load(); return }
+    if (f.type === 'extend') {
+      const a = Number(f.amount) || 0; if (!(a > 0)) return false
+      ok = await setLoan(base() + a); load(); return ok
+    }
     if (f.type === 'part') {
-      const nm = (f.name || '').trim(), amt = Number(f.amount) || 0; if (!nm) return
-      if (!d.stages.some(s => s.name === nm)) { const r0 = await sb.from('stages').insert({ name: nm, budget: f.mode === 'plan' ? amt : 0, sort: d.stages.length + 1 }); if (r0.error) alert(r0.error.message) }
-      else if (f.mode === 'plan') await sb.from('stages').update({ budget: amt }).eq('name', nm)
-      if (f.mode === 'spent' && amt > 0) { const r1 = await sb.from('expenses').insert(clean({ date: iso(new Date()), stage: nm, kind: 'material', item: nm, amount: amt })); if (r1.error) alert(r1.error.message) }
-      if (f.extend && amt > 0) await setLoan((d.loan > 0 ? d.loan : d.stages.reduce((a, s) => a + Number(s.budget || 0), 0)) + amt)
-      load(); return
+      const nm = nm0(f.name || ''), amt = Number(f.amount) || 0; if (!nm) return false
+      if (!d.stages.some(s => s.name === nm)) chk(await sb.from('stages').insert({ name: nm, budget: f.mode === 'plan' ? amt : 0, sort: d.stages.length + 1 }))
+      else if (f.mode === 'plan') chk(await sb.from('stages').update({ budget: amt }).eq('name', nm))
+      if (f.mode === 'spent' && amt > 0) chk(await sb.from('expenses').insert(clean({ date: iso(new Date()), stage: nm, kind: 'material', item: nm, amount: amt })))
+      if (f.extend && amt > 0 && !(await setLoan(base() + amt))) ok = false
+      load(); return ok
     }
-    if (f.type === 'task') r = await sb.from('tasks').insert(clean({ title: f.title, stage: f.stage, due: f.due }))
+    if (f.type === 'task') chk(await sb.from('tasks').insert(clean({ title: f.title, stage: f.stage, due: f.due })))
     else {
-      if (f.stage && f.stage !== 'Other' && !sn.includes(f.stage)) await sb.from('stages').insert({ name: f.stage, budget: 0, sort: d.stages.length + 1 })
+      if (!(Number(f.amount) > 0)) { alert('Enter the amount'); return false }
+      const stg = f.stage && f.stage !== 'Other' ? nm0(f.stage) : f.stage
+      if (stg && stg !== 'Other' && !d.stages.some(s => s.name === stg)) chk(await sb.from('stages').insert({ name: stg, budget: 0, sort: d.stages.length + 1 }))
       let image_url
       if (img) { const p = Date.now() + '_' + img.name.replace(/\W/g, '_'); const u = await sb.storage.from('bills').upload(p, img); if (u.error) alert(u.error.message); else image_url = sb.storage.from('bills').getPublicUrl(p).data.publicUrl }
-      r = await sb.from('expenses').insert(clean({ date: f.date, stage: f.stage, kind: f.kind, item: f.item, vendor: f.vendor, qty: f.qty, amount: Number(f.amount) || 0, image_url }))
+      chk(await sb.from('expenses').insert(clean({ date: f.date, stage: stg, kind: f.kind, item: f.item, vendor: f.vendor, qty: f.qty, amount: Number(f.amount), image_url })))
     }
-    if (r.error) alert(r.error.message)
-    load()
+    load(); return ok
   }
   const sn = d.stages.map(s => s.name), sum = a => a.reduce((x, e) => x + Number(e.amount || 0), 0)
   const sp = span(rk, cr), inR = (e, a) => !a || (e.date >= iso(a[0]) && e.date <= iso(a[1]))
