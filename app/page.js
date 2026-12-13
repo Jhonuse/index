@@ -46,8 +46,7 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
   const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), auto = useRef(true), [ok, setOk] = useState(''), [st, setSt] = useState('')
   useEffect(() => setEd({}), [txt])
   const p = txt.trim() ? parse(txt, stages, tasks) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
-  const sv = useRef(false), stop = useRef(false)
-  useEffect(() => () => { stop.current = true; try { rec.current?.abort() } catch {} }, [])
+  const sv = useRef(false)
   const autoSave = async s => {
     if (sv.current || !auto.current || !s || !s.trim()) return
     const p = parse(s, stages, tasks)
@@ -58,21 +57,13 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
   const listen = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
-    if (on) { stop.current = true; try { rec.current?.stop() } catch {} return }
-    tx.current = ''; sv.current = false; stop.current = false; setTxt(''); setOk(''); setSt('')
-    let acc = '', last = Date.now(), n = 0
-    const go = () => {
-      const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
-      r.onresult = e => { const x = Array.from(e.results).map(y => y[0].transcript).join(' ').trim(); tx.current = (acc + ' ' + x).trim(); last = Date.now(); setTxt(tx.current) }
-      r.onerror = e => { if (e.error === 'aborted') return; if (e.error === 'no-speech') return setSt('Did not hear anything. Tap the mic and speak.'); stop.current = true; setSt(MSG[e.error] || 'Voice error: ' + e.error) }
-      r.onend = () => {
-        acc = tx.current
-        if (!stop.current && tx.current && n++ < 8 && Date.now() - last < 2500) { try { go(); return } catch {} }
-        setOn(false); autoSave(tx.current)
-      }
-      rec.current = r; r.start()
-    }
-    try { setOn(true); go() } catch (e) { setOn(false); setSt('Could not start the microphone. Reload the page and try again.') }
+    if (on) return rec.current?.stop()
+    tx.current = ''; sv.current = false; setTxt(''); setOk(''); setSt('')
+    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
+    r.onresult = e => { const s = Array.from(e.results).map(x => x[0].transcript).join(' '); tx.current = s; setTxt(s) }
+    r.onend = () => { setOn(false); autoSave(tx.current) }
+    r.onerror = e => { setOn(false); if (e.error === 'no-speech') setSt('Did not hear anything. Tap the mic and speak.'); else if (e.error !== 'aborted') setSt(MSG[e.error] || 'Voice error: ' + e.error) }
+    rec.current = r; setOn(true); r.start()
   }
 
   const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
