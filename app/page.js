@@ -43,7 +43,7 @@ function Add({ t, f, done }) {
 }
 const sm = p => p.type === 'combo' ? `${p.topic} · ${inr(p.amount)} spent${p.existing ? '' : ' · task added'}${p.done ? ' · done' : ''}` : p.type === 'task' ? `Task added: ${p.title} (${p.due})` : p.type === 'expense' ? `${inr(p.amount)} saved${p.stage ? ' · ' + p.stage : ''}` : p.type === 'part' ? `Part added: ${p.name}` : `Budget +${inr(p.amount)}`
 function Sheet({ stages, tasks, ui, onClose, onSave }) {
-  const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), auto = useRef(true), [ok, setOk] = useState(''), [st, setSt] = useState('')
+  const [lang, setLang] = useState('ta'), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), tm = useRef(), cf = useRef([]), auto = useRef(true), [ok, setOk] = useState(''), [st, setSt] = useState('')
   useEffect(() => setEd({}), [txt])
   const p = txt.trim() ? parse(txt, stages, tasks) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
   const sv = useRef(false)
@@ -57,13 +57,29 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
   const listen = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
-    if (on) return rec.current?.stop()
-    tx.current = ''; sv.current = false; setTxt(''); setOk(''); setSt('')
-    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
-    r.onresult = e => { const s = Array.from(e.results).map(x => x[0].transcript).join(' '); tx.current = s; setTxt(s) }
-    r.onend = () => { setOn(false); autoSave(tx.current) }
-    r.onerror = e => { setOn(false); if (e.error === 'no-speech') setSt('Did not hear anything. Tap the mic and speak.'); else if (e.error !== 'aborted') setSt(MSG[e.error] || 'Voice error: ' + e.error) }
-    rec.current = r; setOn(true); r.start()
+    if (on) { clearTimeout(tm.current); return rec.current?.stop() }
+    tx.current = ''; sv.current = false; cf.current = []; setTxt(''); setOk(''); setSt('')
+    const r = new R(), fs = []
+    r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1
+    const arm = ms => { clearTimeout(tm.current); tm.current = setTimeout(() => { try { r.stop() } catch {} }, ms) }
+    r.onresult = e => {
+      let it = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const x = e.results[i], q = x[0].transcript.trim()
+        if (x.isFinal) { const l = fs[fs.length - 1]; if (l && q.startsWith(l)) fs[fs.length - 1] = q; else fs.push(q); if (x[0].confidence > 0) cf.current.push(x[0].confidence) } else it = q
+      }
+      const l = fs[fs.length - 1]
+      tx.current = (it && l && it.startsWith(l) ? [...fs.slice(0, -1), it] : [...fs, it]).filter(Boolean).join(' ')
+      setTxt(tx.current); arm(3000)
+    }
+    r.onend = () => {
+      clearTimeout(tm.current); setOn(false)
+      const c = cf.current
+      if (c.length && c.reduce((a, b) => a + b, 0) / c.length < 0.55) return setSt('Not sure I heard that right. Please check the text and tap Save.')
+      autoSave(tx.current)
+    }
+    r.onerror = e => { clearTimeout(tm.current); setOn(false); if (e.error === 'no-speech') setSt('Did not hear anything. Tap the mic and speak.'); else if (e.error !== 'aborted') setSt(MSG[e.error] || 'Voice error: ' + e.error) }
+    arm(8000); rec.current = r; setOn(true); r.start()
   }
 
   const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
