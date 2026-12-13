@@ -41,10 +41,10 @@ function Add({ t, f, done }) {
     {f.map(([k, l, ty, o]) => ty === 'sel' ? <select key={k} onChange={e => setV({ ...v, [k]: e.target.value })}>{o.map(x => <option key={x}>{x}</option>)}</select>
       : <input key={k} placeholder={l} type={ty || 'text'} step="any" onChange={e => setV({ ...v, [k]: e.target.value })} />)}<button className="dark">+</button></form>
 }
-function Sheet({ stages, ui, onClose, onSave }) {
+function Sheet({ stages, tasks, ui, onClose, onSave }) {
   const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef()
   useEffect(() => setEd({}), [txt])
-  const p = txt.trim() ? parse(txt, stages) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
+  const p = txt.trim() ? parse(txt, stages, tasks) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
   const listen = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
@@ -61,7 +61,14 @@ function Sheet({ stages, ui, onClose, onSave }) {
     <textarea value={txt} onChange={e => setTxt(e.target.value)} placeholder={lang === 'ta' ? 'பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள்… (எ.கா: 20 மூட்டை சிமெண்ட் 8000 கொடுத்தேன்)' : 'Speak or type… (e.g. paid 8000 for 20 bags cement)'} />
     {f && <div className="pv">
       <div className="row"><button className={'chip ' + (f.type === 'expense' ? 'on' : '')} onClick={() => set({ type: 'expense', item: f.item || f.title || f.name || txt, date: f.date || f.due || iso(new Date()), kind: f.kind || 'material' })}><Ic n="spend" s={18} /> Expense</button><button className={'chip ' + (f.type === 'task' ? 'on' : '')} onClick={() => set({ type: 'task', title: f.title || f.item || f.name || txt, due: f.due || f.date || iso(new Date()) })}><Ic n="task" s={18} /> Task</button><button className={'chip ' + (f.type === 'part' ? 'on' : '')} onClick={() => set({ type: 'part', name: f.name || '', mode: f.mode || 'spent', amount: f.amount })}>New part</button><button className={'chip ' + (f.type === 'extend' ? 'on' : '')} onClick={() => set({ type: 'extend', amount: f.amount })}>Extend budget</button></div>
-      {f.type === 'part' ? <>
+      {f.type === 'combo' ? <>
+        <input style={{ width: '100%' }} value={f.topic || ''} onChange={e => set({ topic: e.target.value })} />
+        <div className="row"><input type="number" style={{ width: 130 }} placeholder="₹ Spent" value={f.amount ?? ''} onChange={e => set({ amount: e.target.value })} />
+          <label className="sw"><input type="checkbox" checked={!!f.done} onChange={e => set({ done: e.target.checked })} />Work done</label></div>
+        <div className="sub" style={{ marginBottom: 8 }}>{f.existing ? `"${f.existing.title}" is already in Tasks${f.done ? ' and will be ticked done' : ''}.` : 'A new task will be added.'} {stages.includes(f.topic) ? '' : `New part "${f.topic}" will be added in More.`}</div>
+      </> : f.type === 'ask' ? <>
+        <div className="sub" style={{ marginBottom: 8 }}>"{f.task.title}" is already in your Tasks (due {f.task.due}). Is it finished? Tap Mark done, or press Task above to add it as a new one.</div>
+      </> : f.type === 'part' ? <>
         <input style={{ width: '100%' }} placeholder="Part name" value={f.name || ''} onChange={e => set({ name: e.target.value })} />
         <div className="row"><input type="number" style={{ width: 130 }} placeholder="₹ Amount" value={f.amount ?? ''} onChange={e => set({ amount: e.target.value })} />
           <select value={f.mode} onChange={e => set({ mode: e.target.value })}><option value="spent">Spent (reduces budget)</option><option value="plan">Plan only</option></select>
@@ -74,7 +81,7 @@ function Sheet({ stages, ui, onClose, onSave }) {
         <input style={{ width: '100%' }} value={f.item || ''} onChange={e => set({ item: e.target.value })} />
         <div className="row"><input type="number" style={{ width: 130 }} placeholder="₹ Amount" value={f.amount ?? ''} onChange={e => set({ amount: e.target.value })} />
           <select value={f.kind} onChange={e => set({ kind: e.target.value })}>{['material', 'labour', 'transport', 'other'].map(x => <option key={x}>{x}</option>)}</select>
-          <select value={f.stage || ''} onChange={e => set({ stage: e.target.value })}><option value="">Stage</option>{[...stages, 'Other'].map(x => <option key={x}>{x}</option>)}</select>
+          <select value={f.stage || ''} onChange={e => set({ stage: e.target.value })}><option value="">Stage</option>{[...stages, 'Other', ...(f.stage && f.stage !== 'Other' && !stages.includes(f.stage) ? [f.stage] : [])].map(x => <option key={x}>{x}</option>)}</select>
           <input type="date" value={f.date} onChange={e => set({ date: e.target.value })} /><input placeholder="Vendor" value={f.vendor || ''} onChange={e => set({ vendor: e.target.value })} /></div>
         {Number(f.amount) > 0 && <div style={{ margin: '4px 2px 8px' }}><b>{inr(f.amount)}</b> <span className="sub">{words(f.amount, ui)}</span></div>}
         <label className="chip" style={{ display: 'inline-flex', ...(ask && !img ? { borderColor: '#0b72ff', background: '#e8f1ff' } : {}) }}>{img ? img.name.slice(0, 18) : 'Add photo'}<input type="file" accept="image/*" hidden onChange={e => setImg(e.target.files[0])} /></label>
@@ -83,7 +90,7 @@ function Sheet({ stages, ui, onClose, onSave }) {
         <input type="date" value={f.due || ''} onChange={e => set({ due: e.target.value })} />
       </>}
       {ask && !img && f.type === 'expense' && <div className="sub" style={{ marginTop: 8 }}>{ui === 'ta' ? 'இதற்கு பில் அல்லது புகைப்படம் உள்ளதா? மேலே சேர்க்கலாம், இல்லையென்றால் பரவாயில்லை.' : 'Any bill or photo for this? Add it above, or save without.'}</div>}
-      <div className="row"><button className="dark" disabled={busy} onClick={trySave}>{ask && !img && f.type === 'expense' ? (ui === 'ta' ? 'பில் இல்லாமல் சேமி' : 'Save without bill') : L[ui].save}</button></div>
+      <div className="row"><button className="dark" disabled={busy} onClick={trySave}>{ask && !img && f.type === 'expense' ? (ui === 'ta' ? 'பில் இல்லாமல் சேமி' : 'Save without bill') : f.type === 'ask' ? 'Mark done' : L[ui].save}</button></div>
     </div>}
   </div></div>
 }
@@ -110,6 +117,15 @@ export default function Home() {
   }
   const save = async (f, img) => {
     let r
+    if (f.type === 'ask') { await sb.from('tasks').update({ done: true }).eq('id', f.task.id); load(); return }
+    if (f.type === 'combo') {
+      const nm = (f.topic || '').trim(), amt = Number(f.amount) || 0, td = iso(new Date()); if (!nm) return
+      if (!d.stages.some(s => s.name === nm)) await sb.from('stages').insert({ name: nm, budget: 0, sort: d.stages.length + 1 })
+      if (amt > 0) { const r1 = await sb.from('expenses').insert(clean({ date: td, stage: nm, kind: f.kind || 'labour', item: nm, note: f.note, amount: amt })); if (r1.error) alert(r1.error.message) }
+      if (f.existing) { if (f.done) await sb.from('tasks').update({ done: true }).eq('id', f.existing.id) }
+      else await sb.from('tasks').insert({ title: nm, stage: nm, due: td, done: !!f.done })
+      load(); return
+    }
     if (f.type === 'extend') { await setLoan((d.loan > 0 ? d.loan : d.stages.reduce((a, s) => a + Number(s.budget || 0), 0)) + (Number(f.amount) || 0)); load(); return }
     if (f.type === 'part') {
       const nm = (f.name || '').trim(), amt = Number(f.amount) || 0; if (!nm) return
@@ -121,6 +137,7 @@ export default function Home() {
     }
     if (f.type === 'task') r = await sb.from('tasks').insert(clean({ title: f.title, stage: f.stage, due: f.due }))
     else {
+      if (f.stage && f.stage !== 'Other' && !sn.includes(f.stage)) await sb.from('stages').insert({ name: f.stage, budget: 0, sort: d.stages.length + 1 })
       let image_url
       if (img) { const p = Date.now() + '_' + img.name.replace(/\W/g, '_'); const u = await sb.storage.from('bills').upload(p, img); if (u.error) alert(u.error.message); else image_url = sb.storage.from('bills').getPublicUrl(p).data.publicUrl }
       r = await sb.from('expenses').insert(clean({ date: f.date, stage: f.stage, kind: f.kind, item: f.item, vendor: f.vendor, qty: f.qty, amount: Number(f.amount) || 0, image_url }))
@@ -169,6 +186,7 @@ export default function Home() {
         <div className="bar"><i style={{ width: Math.min(pct, 100) + '%', background: pct >= 100 ? '#d33' : pct >= 80 ? '#e90' : '#2a7' }} /></div></div>
       {flags.length > 0 && <div className="card"><h3>{t.attn}</h3>{flags.slice(0, 3).map((f, i) => <div className="flag" key={i}>{f}</div>)}{flags.length > 3 && <div className="sub">+{flags.length - 3} more</div>}</div>}
       {top.length > 0 && <div className="card"><h3>{t.where}</h3>{top.map(([k, v]) => <div key={k} style={{ marginBottom: 10 }}><div className="row" style={{ justifyContent: 'space-between', margin: 0 }}><span>{k}</span><b>{inr(v)}</b></div><div className="bar"><i style={{ width: 100 * v / mx + '%', background: '#0b72ff' }} /></div></div>)}</div>}
+      {new Date().getHours() >= 18 && openT.some(x => x.due <= today) && <div className="card"><h3>{ui === 'ta' ? 'மாலை நினைவூட்டல்' : 'Evening check-in'}</h3><div className="sub">{ui === 'ta' ? 'இன்றைய வேலைகள் முடிந்ததா? முடிந்ததை டிக் செய்யுங்கள், மீதியை நாளைக்கு மாற்றலாம். நீங்கள் சிறப்பாக செய்கிறீர்கள்!' : 'How did today go? Tick off what is done, and move the rest to tomorrow. You are doing great!'}</div>{openT.filter(x => x.due <= today).slice(0, 5).map(Task)}</div>}
       <div className="card"><h3>{t.next}</h3>{openT.slice(0, 4).map(Task)}{!openT.length && <div className="sub">—</div>}</div>
     </>}
 
@@ -191,6 +209,6 @@ export default function Home() {
 
     <button className="fab" onClick={() => setOpen(true)} title={t.speak}><Ic n="mic" s={36} /></button>
     <nav className="nav">{[['home', 'home', t.home], ['spend', 'spend', t.spend], ['tasks', 'task', t.tasks], ['more', 'more', t.more]].map(([k, i, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Ic n={i} />{l}</button>)}</nav>
-    {open && <Sheet stages={sn} ui={ui} onClose={() => setOpen(false)} onSave={save} />}
+    {open && <Sheet stages={sn} tasks={openT} ui={ui} onClose={() => setOpen(false)} onSave={save} />}
   </div>
 }
