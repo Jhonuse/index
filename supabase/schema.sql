@@ -1,0 +1,12 @@
+create table stages(id bigint generated always as identity primary key, name text unique, budget numeric default 0, sort int default 0);
+create table expenses(id bigint generated always as identity primary key, date date default current_date, stage text, kind text default 'material', item text, qty numeric, rate numeric, amount numeric default 0, vendor text, note text, image_url text, created_at timestamptz default now());
+create table tasks(id bigint generated always as identity primary key, title text, details text, stage text, due date, done boolean default false);
+create table contacts(id bigint generated always as identity primary key, name text, phone text, wa_key text, email text, lang text default 'both');
+alter table stages enable row level security; alter table expenses enable row level security; alter table tasks enable row level security; alter table contacts enable row level security;
+create policy a on stages for all to authenticated using (true) with check (true);
+create policy a on expenses for all to authenticated using (true) with check (true);
+create policy a on tasks for all to authenticated using (true) with check (true);
+create policy a on contacts for all to authenticated using (true) with check (true);
+insert into storage.buckets(id,name,public) values('bills','bills',true) on conflict do nothing;
+create policy bills_up on storage.objects for insert to authenticated with check (bucket_id='bills');
+insert into stages(name,sort) values ('Foundation',1),('Structure',2),('Brickwork',3),('Plumbing',4),('Electrical',5),('Plastering',6),('Flooring',7),('Doors & Windows',8),('Painting',9),('Finishing',10);
