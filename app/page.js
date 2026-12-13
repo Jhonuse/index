@@ -46,21 +46,35 @@ function Sheet({ stages, tasks, ui, onClose, onSave }) {
   const [lang, setLang] = useState(ui), [txt, setTxt] = useState(''), [on, setOn] = useState(false), [img, setImg] = useState(null), [ed, setEd] = useState({}), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), rec = useRef(), tx = useRef(''), auto = useRef(true), [ok, setOk] = useState('')
   useEffect(() => setEd({}), [txt])
   const p = txt.trim() ? parse(txt, stages, tasks) : null, f = p && { ...p, ...ed }, set = o => setEd({ ...ed, ...o })
+  const sv = useRef(false), stop = useRef(false)
+  useEffect(() => () => { stop.current = true; try { rec.current?.abort() } catch {} }, [])
   const autoSave = async s => {
-    if (!auto.current || !s || !s.trim()) return
+    if (sv.current || !auto.current || !s || !s.trim()) return
     const p = parse(s, stages, tasks)
     if (p.type === 'ask' || (p.type === 'expense' && !(Number(p.amount) > 0))) return
-    setBusy(true); await onSave(p, null); setOk(sm(p)); setTimeout(onClose, 2500)
+    sv.current = true; setBusy(true); await onSave(p, null); setOk(sm(p)); setTimeout(onClose, 2500)
   }
+  const MSG = { 'not-allowed': 'Microphone is blocked. Allow the microphone for this site in the browser settings, then try again.', 'service-not-allowed': 'Microphone is blocked. Allow the microphone for this site in the browser settings.', 'audio-capture': 'No microphone found on this device.', network: 'Voice needs internet. Check your connection.', 'language-not-supported': 'This language is not supported for voice here. Switch the language chip and try again.' }
   const listen = () => {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!R) return alert('Voice needs Chrome or Edge (not Brave). You can type instead.')
-    if (on) return rec.current?.stop()
-    const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
-    r.onresult = e => { const s = Array.from(e.results).map(x => x[0].transcript).join(' '); tx.current = s; setTxt(s) }
-    r.onend = () => { setOn(false); autoSave(tx.current) }; r.onerror = () => setOn(false)
-    rec.current = r; setOn(true); r.start()
+    if (on) { stop.current = true; try { rec.current?.stop() } catch {} return }
+    tx.current = ''; sv.current = false; stop.current = false; setTxt(''); setOk('')
+    let acc = '', last = Date.now()
+    const go = () => {
+      const r = new R(); r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN'; r.interimResults = true; r.continuous = false
+      r.onresult = e => { const x = Array.from(e.results).map(y => y[0].transcript).join(' ').trim(); tx.current = (acc + ' ' + x).trim(); last = Date.now(); setTxt(tx.current) }
+      r.onerror = e => { if (e.error === 'no-speech' || e.error === 'aborted') return; stop.current = true; alert(MSG[e.error] || 'Voice error: ' + e.error) }
+      r.onend = () => {
+        acc = tx.current
+        if (!stop.current && Date.now() - last < 2500) { try { go(); return } catch {} }
+        setOn(false); autoSave(tx.current)
+      }
+      rec.current = r; r.start()
+    }
+    try { setOn(true); go() } catch (e) { setOn(false); alert('Could not start the microphone. Reload the page and try again.') }
   }
+
   const trySave = async () => { if (f.type === 'expense' && !img && !ask) return setAsk(true); setBusy(true); await onSave(f, img); onClose() }
   return <div className="ov" onClick={onClose}><div className="sheet" onClick={e => e.stopPropagation()}>
     <div className="row"><button className={'chip ' + (lang === 'ta' ? 'on' : '')} onClick={() => setLang('ta')}>தமிழ்</button><button className={'chip ' + (lang === 'en' ? 'on' : '')} onClick={() => setLang('en')}>English</button></div>
